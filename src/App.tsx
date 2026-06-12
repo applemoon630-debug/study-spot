@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   Search, Map as MapIcon, List, Filter, Star, Zap, Volume2, Coffee, ChevronLeft, 
   MapPin, Battery, Wind, Box, Sparkles, MessageSquare, Users, Moon, Sun, Send, 
-  CheckCircle, ShieldAlert, Award, Clock, ArrowRight, Share2, Info, Plus, ThumbsUp, Wifi
+  CheckCircle, ShieldAlert, Award, Clock, ArrowRight, Share2, Info, Plus, ThumbsUp, Wifi, Calendar
 } from 'lucide-react';
 import { Cafe, FilterState, CafeStatus, AppView, User, StudyMate, Seat, AtmosphereCategory, WifiQuality } from './types';
 import { MOCK_CAFES, MOCK_STUDY_MATES } from './data/mockCafes';
@@ -78,6 +78,38 @@ const getAtmosphereBadge = (category: AtmosphereCategory) => {
   }
 };
 
+// --- Google Maps Config ---
+const getDistanceInMeters = (lat1: number, lng1: number, lat2: number = CENTER.lat, lng2: number = CENTER.lng) => {
+  const R = 6371e3; // metres
+  const phi1 = (lat1 * Math.PI) / 180;
+  const phi2 = (lat2 * Math.PI) / 180;
+  const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
+  const deltaLambda = ((lng2 - lng1) * Math.PI) / 180;
+
+  const a = Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
+            Math.cos(phi1) * Math.cos(phi2) *
+            Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return Math.round(R * c);
+};
+
+const getFormattedDistance = (lat: number, lng: number) => {
+  const meters = getDistanceInMeters(lat, lng);
+  if (meters < 1000) {
+    return `${meters}m`;
+  }
+  return `${(meters / 1000).toFixed(1)}km`;
+};
+
+const API_KEY =
+  (process.env as any).GOOGLE_MAPS_PLATFORM_KEY ||
+  (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY ||
+  (globalThis as any).GOOGLE_MAPS_PLATFORM_KEY ||
+  '';
+
+const hasValidKey = Boolean(API_KEY) && API_KEY !== 'YOUR_API_KEY' && API_KEY.trim() !== '';
+
 // Native Google Maps script loader for React 19 compatibility
 const loadGoogleMapsScript = (callback: () => void) => {
   if (window.google && window.google.maps) {
@@ -91,8 +123,7 @@ const loadGoogleMapsScript = (callback: () => void) => {
   }
   const script = document.createElement('script');
   script.id = 'google-maps-script';
-  const apiKey = (import.meta as any).env.VITE_GOOGLE_MAPS_API_KEY || "";
-  script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}`;
+  script.src = `https://maps.googleapis.com/maps/api/js?key=${API_KEY}`;
   script.async = true;
   script.defer = true;
   script.onload = () => {
@@ -106,15 +137,27 @@ const GoogleMapComponent = ({ cafes, onSelectCafe }: { cafes: Cafe[], onSelectCa
   const mapContainerRef = React.useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [map, setMap] = useState<any>(null);
+  const [mapsLoadError, setMapsLoadError] = useState(false);
 
   useEffect(() => {
+    if (!hasValidKey) return;
+
+    // Capture global Google Maps auth failure
+    (window as any).gm_authFailure = () => {
+      setMapsLoadError(true);
+    };
+
     loadGoogleMapsScript(() => {
       setIsLoaded(true);
     });
+
+    return () => {
+      delete (window as any).gm_authFailure;
+    };
   }, []);
 
   useEffect(() => {
-    if (isLoaded && mapContainerRef.current && !map) {
+    if (isLoaded && mapContainerRef.current && !map && hasValidKey && !mapsLoadError) {
       const google = window.google;
       const mapInstance = new google.maps.Map(mapContainerRef.current, {
         center: CENTER,
@@ -123,11 +166,11 @@ const GoogleMapComponent = ({ cafes, onSelectCafe }: { cafes: Cafe[], onSelectCa
       });
       setMap(mapInstance);
     }
-  }, [isLoaded, map]);
+  }, [isLoaded, map, mapsLoadError]);
 
   // Update markers
   useEffect(() => {
-    if (!map) return;
+    if (!map || !hasValidKey || mapsLoadError) return;
     const google = window.google;
     const markerInstances: any[] = [];
 
@@ -159,13 +202,55 @@ const GoogleMapComponent = ({ cafes, onSelectCafe }: { cafes: Cafe[], onSelectCa
     return () => {
       markerInstances.forEach(m => m.setMap(null));
     };
-  }, [map, cafes, onSelectCafe]);
+  }, [map, cafes, onSelectCafe, mapsLoadError]);
+
+  if (!hasValidKey || mapsLoadError) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-neutral-50 dark:bg-neutral-950 p-6 text-center select-none">
+        <div className="max-w-md space-y-4">
+          <div className="inline-flex p-3 bg-rose-500/10 text-rose-500 rounded-2xl">
+            <ShieldAlert size={26} />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-xs font-black text-neutral-800 dark:text-neutral-100 uppercase tracking-widest font-display">
+              Google Maps API Key Required / Active
+            </h3>
+            <p className="text-[10px] text-neutral-400 dark:text-neutral-500 leading-normal max-w-sm mx-auto">
+              위치 기반 지도를 완벽히 로드하려면 유효성이 입증된 API Key를 입력해야 하며, 구글 클라우드 콘솔에서 <strong>Maps JavaScript API</strong>가 정밀 활성화 상태여야 합니다.
+            </p>
+          </div>
+
+          <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800/60 p-4 rounded-2xl text-left shadow-sm">
+            <div className="text-[10px] text-neutral-500 dark:text-neutral-400 space-y-2.5 font-sans">
+              <div className="flex gap-2 items-start">
+                <span className="shrink-0 flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500 text-white font-bold text-[9px]">1</span>
+                <span>
+                  <a href="https://console.cloud.google.com/google/maps-apis/start?utm_campaign=gmp-code-assist-ais" target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-500 hover:underline">Google Cloud Console</a>에서 API 키를 발급받고 라이브러리를 활성화해 주세요.
+                </span>
+              </div>
+              <div className="flex gap-2 items-start">
+                <span className="shrink-0 flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500 text-white font-bold text-[9px]">2</span>
+                <span>우측 상단의 <strong>설정(⚙️) &rarr; Secrets</strong> 탭으로 이동합니다.</span>
+              </div>
+              <div className="flex gap-2 items-start">
+                <span className="shrink-0 flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500 text-white font-bold text-[9px]">3</span>
+                <span>여기에 <code>GOOGLE_MAPS_PLATFORM_KEY</code> 이름으로 값을 등록해 주세요.</span>
+              </div>
+            </div>
+          </div>
+          <p className="text-[9px] text-neutral-400">
+            * 등록 시 애플리케이션이 자동으로 온디맨드 빌드 및 활성화되며 지도가 즉시 표출됩니다.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (!isLoaded) return (
     <div className="w-full h-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-900 rounded-3xl">
       <div className="text-center space-y-3">
-        <Coffee className="mx-auto text-emerald-500 animate-bounce" size={36} />
-        <p className="text-xs font-semibold text-neutral-400 dark:text-neutral-500">지도를 로드하는 중...</p>
+        <Coffee className="animate-bounce text-emerald-500" size={32} />
+        <p className="text-xs font-semibold text-neutral-400 dark:text-neutral-500">지도를 안전하게 로드하는 중...</p>
       </div>
     </div>
   );
@@ -220,9 +305,14 @@ const CafeCard = ({ cafe, onClick }: { cafe: Cafe; onClick: () => void }) => {
           <div className="flex items-start justify-between gap-1">
             <h3 className="font-bold text-neutral-900 dark:text-neutral-50 text-base leading-snug truncate group-hover:text-emerald-500 transition-colors">{cafe.name}</h3>
           </div>
-          <p className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium flex items-center gap-1 mt-1 truncate">
-            <MapPin size={11} className="text-neutral-300" /> {cafe.address}
-          </p>
+          <div className="flex items-center justify-between text-[11px] text-neutral-400 dark:text-neutral-500 font-medium mt-1 gap-2">
+            <span className="flex items-center gap-1 min-w-0 truncate">
+              <MapPin size={11} className="text-neutral-300 shrink-0" /> {cafe.address}
+            </span>
+            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0 bg-emerald-500/5 dark:bg-emerald-500/10 border border-emerald-500/10 dark:border-emerald-500/5 px-1.5 py-0.5 rounded-lg flex items-center gap-0.5">
+              ~{getFormattedDistance(cafe.lat, cafe.lng)}
+            </span>
+          </div>
           <div className="flex flex-wrap gap-1 mt-2">
             <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${badgeInfo?.bg} ${badgeInfo?.text}`}>
               {badgeInfo?.label}
@@ -493,6 +583,99 @@ const DetailView = ({
   const [reviewSuccess, setReviewSuccess] = useState(false);
   const [localSeats, setLocalSeats] = useState<Seat[]>(cafe.seats);
 
+  const [sessionDate, setSessionDate] = useState(() => {
+    try {
+      const today = new Date();
+      const yyyy = today.getFullYear() || 2026;
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}T14:00`;
+    } catch (e) {
+      return '2026-06-12T14:00';
+    }
+  });
+  const [sessionDuration, setSessionDuration] = useState('2');
+  const [sessionTopic, setSessionTopic] = useState('개인 프로젝트 및 전공 학습');
+
+  const googleCalendarUrl = useMemo(() => {
+    try {
+      const title = `[카공] ${cafe.name} - ${sessionTopic}`;
+      const startDate = new Date(sessionDate);
+      const durationHours = parseFloat(sessionDuration) || 2;
+      const endDate = new Date(startDate.getTime() + durationHours * 60 * 60 * 1000);
+      
+      const formatGCalDate = (date: Date) => {
+        return date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+      };
+      
+      const startIso = formatGCalDate(startDate);
+      const endIso = formatGCalDate(endDate);
+      
+      const details = `이대-신촌 지역 카공 최적 장소 "${cafe.name}"에서 진행되는 몰입 학습 세션입니다.\n\n- 분위기: ${getAtmosphereLabel(cafe.atmosphereCategory)}\n- 소음환경: ${cafe.noiseLevel === 'low' ? '조용함 (독서실 분위기)' : cafe.noiseLevel === 'medium' ? '보통 (적당한 대화)' : '활기참'}\n- 와이파이: ${cafe.wifiQualityRating === 'excellent' ? '매우 빠름' : '보통'}\n- 콘센트 유무: ${cafe.hasOutlet ? '배치됨' : '부족함'}\n\n생산성을 극대화해 보세요! (Powered by CafeSpot)`;
+        
+      return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${startIso}/${endIso}&details=${encodeURIComponent(details)}&location=${encodeURIComponent(cafe.address)}`;
+    } catch (e) {
+      return '#';
+    }
+  }, [cafe, sessionDate, sessionDuration, sessionTopic]);
+
+  const handleDownloadICS = () => {
+    try {
+      const title = `[카공] ${cafe.name} - ${sessionTopic}`;
+      const startDate = new Date(sessionDate);
+      const durationHours = parseFloat(sessionDuration) || 2;
+      const endDate = new Date(startDate.getTime() + durationHours * 60 * 60 * 1000);
+      
+      const formatICSDate = (date: Date) => {
+        return date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+      };
+      
+      const startStr = formatICSDate(startDate);
+      const endStr = formatICSDate(endDate);
+      const stampStr = formatICSDate(new Date());
+      const uid = `session-${cafe.id}-${Date.now()}@cafespot`;
+      
+      const escapeICSValue = (str: string) => {
+        return str
+          .replace(/\\/g, '\\\\')
+          .replace(/;/g, '\\;')
+          .replace(/,/g, '\\,')
+          .replace(/\n/g, '\\n');
+      };
+      
+      const details = `이대-신촌 지역 카공 최적 장소 ${cafe.name}에서 진행되는 몰입 학습 세션입니다.\n추천 점수: ${cafe.studyScore}점\n분위기 태그: ${getAtmosphereLabel(cafe.atmosphereCategory)}`;
+      
+      const icsLines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//CafeSpot//NONSGML Study Session Reminder//EN',
+        'CALSCALE:GREGORIAN',
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        `DTSTAMP:${stampStr}`,
+        `DTSTART:${startStr}`,
+        `DTEND:${endStr}`,
+        `SUMMARY:${escapeICSValue(title)}`,
+        `DESCRIPTION:${escapeICSValue(details)}`,
+        `LOCATION:${escapeICSValue(cafe.address)}`,
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ];
+      
+      const blob = new Blob([icsLines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `study-session-${cafe.id}.ics`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error('ICS export failed', e);
+    }
+  };
+
   // Sync seats if cafe changes
   useEffect(() => {
     setLocalSeats(cafe.seats);
@@ -714,6 +897,78 @@ const DetailView = ({
           </div>
         </div>
 
+        {/* 몰입 학습 세션 플래너 (Study Session Reminder Segment) */}
+        <div className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800/80 p-6 rounded-3xl space-y-4 shadow-sm relative overflow-hidden">
+          <div className="absolute -top-10 -left-10 w-24 h-24 rounded-full bg-emerald-500/5 dark:bg-emerald-500/2 blur-xl" />
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-emerald-500/10 text-emerald-500 rounded-xl">
+              <Calendar size={18} />
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">Study Scheduler</p>
+              <h4 className="text-sm font-bold text-neutral-800 dark:text-white">몰입 학습 세션 플래너</h4>
+            </div>
+          </div>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-normal">
+            방문할 날짜와 계획 중인 공부 목표를 설정해 보세요. 캘린더에 일정을 추가하여 규칙적인 몰입 루틴을 만들어갑니다.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-1.55">
+              <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest block">학습 시작 시간</label>
+              <input 
+                type="datetime-local" 
+                value={sessionDate}
+                onChange={(e) => setSessionDate(e.target.value)}
+                className="w-full text-xs p-3 bg-neutral-50 dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-neutral-800 dark:text-neutral-100 font-medium"
+              />
+            </div>
+            
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest block">집중할 시간 (Duration)</label>
+              <select
+                value={sessionDuration}
+                onChange={(e) => setSessionDuration(e.target.value)}
+                className="w-full text-xs p-3 bg-neutral-50 dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-neutral-800 dark:text-neutral-100 font-medium"
+              >
+                <option value="1">1시간 몰입</option>
+                <option value="2">2시간 몰입 (기본)</option>
+                <option value="3">3시간 고집중</option>
+                <option value="4">4시간 하프코스</option>
+                <option value="6">6시간 풀코인</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest block">오늘의 목표/과목</label>
+              <input 
+                type="text" 
+                value={sessionTopic}
+                onChange={(e) => setSessionTopic(e.target.value)}
+                placeholder="예: 코딩테스트 준비, 시험 공부" 
+                className="w-full text-xs p-3 bg-neutral-50 dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-neutral-800 dark:text-neutral-100 font-medium"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <a 
+              href={googleCalendarUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 bg-emerald-500 hover:bg-emerald-600 text-white py-3 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all text-center"
+            >
+              <Calendar size={14} /> Google 캘린더에 일정 추가
+            </a>
+            <button 
+              onClick={handleDownloadICS}
+              className="flex-1 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-100 py-3 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+            >
+              <Clock size={14} /> iCal 파일 다운로드 (.ics)
+            </button>
+          </div>
+        </div>
+
         {/* Reporting Live Crowd occupancy Segment */}
         <div className="space-y-3 p-5 rounded-3xl bg-neutral-100 dark:bg-neutral-900/60 border border-neutral-200/50 dark:border-neutral-800/20">
           <h4 className="text-xs font-black text-neutral-400 dark:text-neutral-500 uppercase tracking-widest ml-1">커뮤니티 집단지성 실시간 제보</h4>
@@ -882,6 +1137,7 @@ export default function App() {
   });
 
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<'distance' | 'studyScore' | 'crowdLevel'>('studyScore');
 
   useEffect(() => {
     localStorage.setItem('cafespot-favorites', JSON.stringify(favorites));
@@ -985,7 +1241,7 @@ export default function App() {
 
   // Advanced filters evaluation
   const filteredCafes = useMemo(() => {
-    return cafes.filter(cafe => {
+    const result = cafes.filter(cafe => {
       // Name searches
       if (searchQuery.trim() && !cafe.name.toLowerCase().includes(searchQuery.toLowerCase()) && !cafe.address.toLowerCase().includes(searchQuery.toLowerCase())) {
         return false;
@@ -1003,7 +1259,21 @@ export default function App() {
 
       return true;
     });
-  }, [filters, cafes, searchQuery]);
+
+    // Apply sorting
+    return [...result].sort((a, b) => {
+      if (sortBy === 'distance') {
+        const distA = getDistanceInMeters(a.lat, a.lng);
+        const distB = getDistanceInMeters(b.lat, b.lng);
+        return distA - distB; // Ascending: Nearest first
+      } else if (sortBy === 'studyScore') {
+        return b.studyScore - a.studyScore; // Descending: Highest score first
+      } else if (sortBy === 'crowdLevel') {
+        return a.crowdOccupancy - b.crowdOccupancy; // Ascending: Most vacant (lowest occupancy) first
+      }
+      return 0;
+    });
+  }, [filters, cafes, searchQuery, sortBy]);
 
   const favoriteCafes = cafes.filter(c => favorites.includes(c.id));
 
@@ -1261,7 +1531,7 @@ export default function App() {
                       >
                         <h4 className="text-xs font-black text-neutral-400 uppercase tracking-widest">Startup Smart Filters (상세 세부 지표설정)</h4>
                         
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                           {/* Noise level selection */}
                           <div className="space-y-2">
                             <label className="text-[10px] font-bold text-neutral-400 block">소음 선호 수준</label>
@@ -1301,7 +1571,7 @@ export default function App() {
                             <select
                               value={filters.atmosphere}
                               onChange={(e) => setFilters(f => ({ ...f, atmosphere: e.target.value as any }))}
-                              className="w-full text-[11px] p-2 bg-neutral-50 dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              className="w-full text-[11px] p-2 bg-neutral-50 dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 text-neutral-800 dark:text-neutral-100 font-medium"
                             >
                               <option value="all">전체 분위기 보기</option>
                               <option value="focus">Focus Zone (독서실형)</option>
@@ -1309,6 +1579,20 @@ export default function App() {
                               <option value="work">Work Friendly (노트북작업)</option>
                               <option value="conversation">Co-Working (팀플추천)</option>
                               <option value="aesthetic">Aesthetic (인생샷감성)</option>
+                            </select>
+                          </div>
+
+                          {/* 정렬 옵션 (Sort By) */}
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-bold text-neutral-400 block">정렬 기준 (Sort By)</label>
+                            <select
+                              value={sortBy}
+                              onChange={(e) => setSortBy(e.target.value as any)}
+                              className="w-full text-[11px] p-2 bg-neutral-50 dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 text-neutral-800 dark:text-neutral-100 font-medium"
+                            >
+                              <option value="studyScore">몰입 추천 점수 (높은순)</option>
+                              <option value="distance">남은 거리 기준 (가까운순)</option>
+                              <option value="crowdLevel">실시간 혼잡도 (여유로운순)</option>
                             </select>
                           </div>
                         </div>
@@ -1355,17 +1639,20 @@ export default function App() {
                         <div className="flex justify-between items-center text-[10px] text-neutral-400 pt-2 border-t border-neutral-100 dark:border-neutral-800/40">
                           <p>설정한 필터에 매칭된 카페: {filteredCafes.length}개</p>
                           <button 
-                            onClick={() => setFilters({
-                              noiseLevel: 'all',
-                              hasOutlet: false,
-                              stayFriendly: false,
-                              has24Hours: false,
-                              hasWindowSeats: false,
-                              hasLargeTables: false,
-                              wifiQuality: 'all',
-                              minStudyScore: 0,
-                              atmosphere: 'all'
-                            })}
+                            onClick={() => {
+                              setFilters({
+                                noiseLevel: 'all',
+                                hasOutlet: false,
+                                stayFriendly: false,
+                                has24Hours: false,
+                                hasWindowSeats: false,
+                                hasLargeTables: false,
+                                wifiQuality: 'all',
+                                minStudyScore: 0,
+                                atmosphere: 'all'
+                              });
+                              setSortBy('studyScore');
+                            }}
                             className="text-emerald-500 underline font-semibold focus:outline-none"
                           >
                             필터 일괄 초기화
