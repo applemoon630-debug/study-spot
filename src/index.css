@@ -1,0 +1,40 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  
+  --color-brand-primary: #4b2c20;
+  --color-brand-secondary: #8d6e63;
+  --radius-3xl: 2rem;
+  --radius-4xl: 2.5rem;
+
+  --bg-app: #fdfaf6;
+  --text-app: #2d1b15;
+  --card-app: #ffffff;
+  --border-app: rgba(75, 44, 32, 0.08);
+}
+
+@theme dark {
+  --bg-app: #1a120f;
+  --text-app: #f5ebe0;
+  --card-app: #2d2420;
+  --border-app: rgba(245, 235, 224, 0.1);
+}
+
+@layer base {
+  body {
+    @apply antialiased bg-[var(--bg-app)] text-[var(--text-app)] transition-colors duration-500;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
